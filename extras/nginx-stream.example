@@ -1,0 +1,18 @@
+# Put the map and server inside nginx's existing stream block.
+map $ssl_preread_server_name $antigravity_target {
+    cloudcode-pa.googleapis.com       127.0.0.1:10441;
+    daily-cloudcode-pa.googleapis.com 127.0.0.1:10442;
+    aicode.googleapis.com             127.0.0.1:10444;
+    default "";
+}
+
+server {
+    listen 10.77.0.254:443;
+    allow 10.77.0.28;
+    deny all;
+    ssl_preread on;
+    preread_timeout 8s;
+    proxy_connect_timeout 7s;
+    proxy_timeout 300s;
+    proxy_pass $antigravity_target;
+}

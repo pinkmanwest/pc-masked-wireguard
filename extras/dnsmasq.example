@@ -1,0 +1,7 @@
+# Add to the existing VPN-only resolver. Substitute the private relay address.
+local=/cloudcode-pa.googleapis.com/
+address=/cloudcode-pa.googleapis.com/10.77.0.254
+local=/daily-cloudcode-pa.googleapis.com/
+address=/daily-cloudcode-pa.googleapis.com/10.77.0.254
+local=/aicode.googleapis.com/
+address=/aicode.googleapis.com/10.77.0.254
