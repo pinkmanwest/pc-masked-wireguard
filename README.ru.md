@@ -1,14 +1,30 @@
-# PC-Masked с нуля
+# PC-Masked
 
-[English instructions](README.md) · [На VPS уже есть WireGuard?](docs/existing-wireguard.ru.md)
+WireGuard на чистом Ubuntu VPS с подключением и защитой от утечек из трея Windows.
 
-**Нужно:** чистый VPS с Ubuntu 22.04 или 24.04, публичный IPv4, доступ по SSH и компьютер с Windows x64. WireGuard на VPS скрипт настроит сам. В панели хостинга разрешите входящий **UDP 46937**.
+[![Перейти к установке](docs/assets/install-ru.png)](#установка)
+[![Скачать ZIP](docs/assets/download-ru.png)](https://github.com/pinkmanwest/pc-masked-wireguard/archive/refs/heads/main.zip)
+[![English instructions](docs/assets/language-en.png)](README.md)
 
-## 1. Windows — получите ключ
+| VPS | Компьютер |
+| --- | --- |
+| Ubuntu 22.04 или 24.04, публичный IPv4, доступ по SSH | Windows x64, [WireGuard](https://www.wireguard.com/install/) и [Python](https://www.python.org/downloads/windows/) |
 
-Установите [WireGuard](https://www.wireguard.com/install/) и [Python](https://www.python.org/downloads/windows/). При установке Python отметьте **Add Python to PATH**. Один раз откройте WireGuard.
+> [!IMPORTANT]
+> В панели хостинга разрешите входящий **UDP 46937**. WireGuard на чистом VPS установит скрипт. Если VPN уже настроен, используйте [инструкцию для существующего сервера](docs/existing-wireguard.ru.md).
 
-[Скачайте ZIP проекта](https://github.com/pinkmanwest/pc-masked-wireguard/archive/refs/heads/main.zip), распакуйте и откройте PowerShell в распакованной папке:
+```mermaid
+flowchart LR
+    PC["Windows / WireGuard"] --> Wrap["PC-Masked на ПК"]
+    Wrap -->|"UDP 46937"| VPS["Ubuntu VPS"]
+    VPS --> Net["Интернет"]
+```
+
+## Установка
+
+### 1. Windows · получите ключ
+
+При установке Python отметьте **Add Python to PATH**. Один раз откройте WireGuard. Распакуйте ZIP проекта и откройте PowerShell в этой папке.
 
 ```powershell
 python -m pip install cryptography
@@ -17,9 +33,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\setup.ps1 -Act
 
 Скопируйте значение после `Client public key:`. Приватный ключ останется на ПК.
 
-## 2. VPS — установите сервер
+### 2. VPS · установите сервер
 
-В PowerShell выполните `ssh VPS_USER@VPS_IP`, подставив логин и IP из панели хостинга. После входа выполните на VPS:
+В PowerShell выполните `ssh VPS_USER@VPS_IP`, подставив логин и IP из панели хостинга. После входа выполните на VPS команды ниже.
 
 ```bash
 sudo apt update
@@ -28,30 +44,47 @@ git clone https://github.com/pinkmanwest/pc-masked-wireguard.git
 cd pc-masked-wireguard
 ```
 
-Подставьте в команду **публичный IPv4 VPS** и **ключ из шага 1**:
+Подставьте **публичный IPv4 VPS** вместо `VPS_IP` и **ключ из шага 1** вместо `CLIENT_PUBLIC_KEY`.
 
 ```bash
 sudo python3 bootstrap.py --public-ip VPS_IP --client-key CLIENT_PUBLIC_KEY --output "$HOME/pc-masked-enrollment.json"
 sudo chown "$(id -u):$(id -g)" "$HOME/pc-masked-enrollment.json"
 ```
 
-Если вошли как `root` и команды `sudo` нет, уберите `sudo`. Скрипт создаёт WireGuard, настраивает выход в интернет по IPv4 и открывает транспорт на **UDP 46937**. Обычный порт WireGuard он оставляет доступным только внутри VPS.
+Если вошли как `root` и команды `sudo` нет, уберите `sudo`. Скрипт настроит WireGuard и выход по IPv4. Когда он завершится, введите `exit`, чтобы вернуться в Windows.
 
-## 3. Windows — подключитесь
+### 3. Windows · подключитесь
 
-В PowerShell **от администратора** откройте ту же папку проекта. Замените `VPS_USER` и `VPS_IP` на свой логин SSH и адрес сервера:
+Откройте ту же папку в PowerShell **от администратора**. Подставьте логин SSH и IP сервера.
 
 ```powershell
 scp VPS_USER@VPS_IP:pc-masked-enrollment.json "$HOME\Downloads\pc-masked-enrollment.json"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\setup.ps1 -Action Install -Enrollment "$HOME\Downloads\pc-masked-enrollment.json" -Language ru
 ```
 
-Рядом с часами нажмите **щит → Подключить с защитой**. Если щита нет, раскройте **^**. Зелёная точка означает, что VPS отвечает через туннель. Для отключения выберите **Отключить PC-Masked** в том же меню.
+**Щит рядом с часами → Подключить с защитой.** Если щит спрятан, раскройте **^**. 🟢 Зелёная точка показывает, что VPS отвечает. Для отключения в том же меню выберите **Отключить PC-Masked**.
 
-Файл `pc-masked-enrollment.json` содержит ключи. После установки удалите его временные копии или храните их в защищённом месте.
+> [!WARNING]
+> В `pc-masked-enrollment.json` находятся ключи. Удалите временные копии после установки или храните их в защищённом месте.
 
 ## Если не подключается
 
-- **Нет связи:** проверьте входящий UDP 46937 в панели хостинга. На VPS посмотрите `sudo journalctl -u pc-masked -n 40`.
-- **Интернет заблокирован после остановки в WireGuard:** откройте щит и выберите **Снять блокировку**.
-- **Нужно перенаправить только три домена Antigravity:** [отдельный пример с SOCKS5](extras/README.ru.md).
+<details>
+<summary>VPS не отвечает</summary>
+
+Проверьте входящий UDP 46937 в панели хостинга. На VPS посмотрите журнал.
+
+```bash
+sudo journalctl -u pc-masked -n 40
+```
+
+</details>
+
+<details>
+<summary>После остановки в WireGuard интернет заблокирован</summary>
+
+Откройте щит рядом с часами и выберите **Снять блокировку**. Для обычного отключения используйте **Отключить PC-Masked** в трее.
+
+</details>
+
+[Дополнительно: три домена Antigravity через SOCKS5](extras/README.ru.md)
