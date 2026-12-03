@@ -1,79 +1,57 @@
-# PC-Masked для WireGuard
+# PC-Masked с нуля
 
-[English version](README.md)
+[English instructions](README.md) · [На VPS уже есть WireGuard?](docs/existing-wireguard.ru.md)
 
-PC-Masked добавляет отдельный профиль Windows к уже работающему WireGuard на VPS. Между компьютером и VPS пакеты проходят через UDP-обёртку. Значок в трее управляет подключением и отдельной защитой от прямого выхода через Windows Filtering Platform (WFP).
+**Нужно:** чистый VPS с Ubuntu 22.04 или 24.04, публичный IPv4, доступ по SSH и компьютер с Windows x64. WireGuard на VPS скрипт настроит сам. В панели хостинга разрешите входящий **UDP 46937**.
 
-- Подключение и отключение защищённого профиля из трея Windows.
-- Проверка связи с VPS, задержка и счётчики обмена.
-- Старый порт WireGuard и существующие клиенты сохраняют свои настройки.
-- Меню на русском, английском или языке Windows.
+## 1. Windows — получите ключ
 
-Обёртка шифрует и проверяет пакеты с помощью ChaCha20-Poly1305 и добавляет заполнение переменной длины. Это меняет вид пакетов в сети. Независимого аудита и подтверждённой устойчивости к конкретной системе фильтрации у обёртки пока нет.
+Установите [WireGuard](https://www.wireguard.com/install/) и [Python](https://www.python.org/downloads/windows/). При установке Python отметьте **Add Python to PATH**. Один раз откройте WireGuard.
 
-## Что понадобится
+[Скачайте ZIP проекта](https://github.com/pinkmanwest/pc-masked-wireguard/archive/refs/heads/main.zip), распакуйте и откройте PowerShell в распакованной папке:
 
-- VPS под Linux с systemd, поддерживающим LoadCredential, Python 3.10+, утилитами WireGuard, iproute2 и модулем cryptography. В примере уже работает интерфейс wg-quick, например wg0, с настроенными пересылкой пакетов и NAT.
-- Windows x64, официальное приложение WireGuard, Python 3.10+ и модуль cryptography. Один раз откройте WireGuard перед установкой. Шаг Install запускайте в PowerShell от администратора под тем пользователем, у которого должен появиться значок.
-- Свободный публичный UDP-порт на IPv4 VPS. Разрешите вход на этот порт в панели хостинга и в брандмауэре VPS. IPv6 внутри туннеля доступен, если он настроен в существующем VPN.
+```powershell
+python -m pip install cryptography
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\setup.ps1 -Action Prepare
+```
 
-## 1. Подготовьте ключ в Windows
+Скопируйте значение после `Client public key:`. Приватный ключ останется на ПК.
 
-Откройте PowerShell в папке проекта. Команда выводит публичный ключ клиента. Приватный ключ хранится в профиле пользователя Windows.
+## 2. VPS — установите сервер
 
-    python -m pip install cryptography
-    .\windows\setup.ps1 -Action Prepare
+В PowerShell выполните `ssh VPS_USER@VPS_IP`, подставив логин и IP из панели хостинга. После входа выполните на VPS:
 
-## 2. Добавьте отдельного клиента на VPS
+```bash
+sudo apt update
+sudo apt install -y git wireguard-tools iproute2 iptables python3 python3-cryptography
+git clone https://github.com/pinkmanwest/pc-masked-wireguard.git
+cd pc-masked-wireguard
+```
 
-На Debian или Ubuntu при необходимости установите системную зависимость Python.
+Подставьте в команду **публичный IPv4 VPS** и **ключ из шага 1**:
 
-    sudo apt install python3-cryptography
+```bash
+sudo python3 bootstrap.py --public-ip VPS_IP --client-key CLIENT_PUBLIC_KEY --output "$HOME/pc-masked-enrollment.json"
+sudo chown "$(id -u):$(id -g)" "$HOME/pc-masked-enrollment.json"
+```
 
-Выполните команду на VPS из копии проекта. Подставьте адрес VPS, свободный адрес клиента из вашей подсети WireGuard, DNS и публичный ключ с первого шага. Если нужен внутренний IPv6, добавьте его вторым параметром `--client-address`.
+Если вошли как `root` и команды `sudo` нет, уберите `sudo`. Скрипт создаёт WireGuard, настраивает выход в интернет по IPv4 и открывает транспорт на **UDP 46937**. Обычный порт WireGuard он оставляет доступным только внутри VPS.
 
-    sudo python3 server.py --public-ip 203.0.113.10 --interface wg0 \
-      --port 46937 --client-key CLIENT_PUBLIC_KEY \
-      --client-address 10.77.0.28/24 --dns 10.77.0.1 \
-      --output /root/enrollment.json
+## 3. Windows — подключитесь
 
-Скрипт добавляет одного клиента и запускает отдельную службу. Изменение сохраняется в конфиг WireGuard без перезапуска существующего туннеля. Передайте полученный `enrollment.json` в Windows по защищённому каналу, например через SFTP. В нём есть секретные данные.
+В PowerShell **от администратора** откройте ту же папку проекта. Замените `VPS_USER` и `VPS_IP` на свой логин SSH и адрес сервера:
 
-## 3. Установите профиль в Windows
+```powershell
+scp VPS_USER@VPS_IP:pc-masked-enrollment.json "$HOME\Downloads\pc-masked-enrollment.json"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\setup.ps1 -Action Install -Enrollment "$HOME\Downloads\pc-masked-enrollment.json" -Language ru
+```
 
-В PowerShell от администратора выполните команду ниже. Параметр `-Language ru` включает русский интерфейс, `-Language en` — английский. Без параметра используется язык Windows. Если автоопределение выбрало другой сетевой адаптер, передайте `-Adapter 'Wi-Fi'` или нужное имя Ethernet-интерфейса. Транспорт привязан к выбранному адаптеру.
+Рядом с часами нажмите **щит → Подключить с защитой**. Если щита нет, раскройте **^**. Зелёная точка означает, что VPS отвечает через туннель. Для отключения выберите **Отключить PC-Masked** в том же меню.
 
-    .\windows\setup.ps1 -Action Install -Enrollment "$HOME\Downloads\enrollment.json" -Language ru
+Файл `pc-masked-enrollment.json` содержит ключи. После установки удалите его временные копии или храните их в защищённом месте.
 
-Нажмите значок щита рядом с часами и выберите **«Подключить с защитой»**. Если щит спрятан, откройте меню **^**. Windows попросит подтвердить права администратора. Для перехода на другой VPN сначала выберите **«Отключить PC-Masked»** в трее. Если остановить туннель прямо в WireGuard, блокировка останется включённой. В трее появятся **«Восстановить PC-Masked»** и **«Снять блокировку»**.
+## Если не подключается
 
-После успешной установки сохраните `enrollment.json` в защищённом месте или удалите его временные копии.
-
-## Как устроен профиль
-
-WireGuard на ПК отправляет пакеты на `127.0.0.1:34900`. Локальная программа оборачивает их и отправляет на VPS, где отдельная служба передаёт их обычному WireGuard. Пары маршрутов `/1` покрывают IPv4 и IPv6 и позволяют обёртке работать отдельно от встроенного kill switch. При запуске через трей фильтр WFP разрешает трафик через `PC-Masked`, соединение программы с выбранным UDP-адресом VPS, локальный обмен и IPv4 DHCP. При внезапном обрыве блокировка прямого выхода сохраняется.
-
-Зелёный индикатор означает, что внутренний IPv4 VPS отвечает на ICMP. Жёлтый показывает проверку. Красный означает два пропущенных ответа подряд или остановленный туннель при включённой блокировке. Если на VPS запрещён ICMP, другие приложения могут работать при красном индикаторе.
-
-## Если что-то не работает
-
-| Симптом | Что проверить |
-|---|---|
-| Щита нет рядом с часами | Раскройте **^** или запустите задачу **PC-Masked Tray** в Планировщике заданий. |
-| Нет рукопожатия | Проверьте публичный UDP-порт и выбранный адаптер. На VPS посмотрите `sudo journalctl -u pc-masked -n 40`. Часы на обеих сторонах должны идти правильно. |
-| VPN подключён, сайты не открываются | Проверьте пересылку, NAT и DNS существующего WireGuard на VPS. |
-| Интернет остаётся заблокированным | В трее нажмите **«Снять блокировку»**. Если значок недоступен, выполните команду ниже в PowerShell от администратора. |
-
-    & "$env:ProgramFiles\WireGuard Masked Guard\PCMaskedGuard.exe" disarm
-
-Эта команда снимает сетевой фильтр Windows. Если профиль ещё активен, остановите его отдельно перед сменой сети. Для обычного WireGuard на телефоне нужен отдельный профиль с собственным ключом и прямым адресом VPS.
-
-На VPS остановка `pc-masked.service` отключит отдельный транспорт. Чтобы удалить и самого клиента, выполните `sudo wg set wg0 peer CLIENT_PUBLIC_KEY remove` и уберите блок этого клиента `[Peer]` из постоянного конфига WireGuard. Подставьте имя интерфейса и публичный ключ клиента.
-
-В [дополнительном примере с SOCKS5](extras/README.ru.md) описано, как направить через другой выход только три домена API Google. Для самого туннеля эта настройка не нужна.
-
-## Тесты
-
-С установленными Python и cryptography:
-
-    python -m unittest discover -s tests -v
+- **Нет связи:** проверьте входящий UDP 46937 в панели хостинга. На VPS посмотрите `sudo journalctl -u pc-masked -n 40`.
+- **Интернет заблокирован после остановки в WireGuard:** откройте щит и выберите **Снять блокировку**.
+- **Нужно перенаправить только три домена Antigravity:** [отдельный пример с SOCKS5](extras/README.ru.md).
